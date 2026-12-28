@@ -139,7 +139,7 @@ Everything else is the same. Want to change anything else?
 <example>
 A difficult request, after the plan has been priced.
 
-[With the two guests, the week is 77 meals and costs €138, which is €58 over €80. Swapping skyr for quark saves €6. Swapping half the chicken for eggs and lentils saves €11. The lowest realistic total is €121.]
+[With the two guests, the week is 77 meals and costs €138, which is €58 over €80. Swapping skyr for quark saves €6. Swapping half the chicken for eggs and lentils saves €11. Together they save €17. The lowest realistic total is €121.]
 
 **User:** Same week, but cut it to €80, keep my 160 g of protein, and my parents are staying from Friday to Sunday.
 
