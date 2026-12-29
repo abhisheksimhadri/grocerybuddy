@@ -4,8 +4,8 @@ SPEC.md says what we are building. This file says in what order.
 
 ## Part 1: the AI work
 
-- [ ] 1. Write the AI's instructions. Waiting for your prompt
-- [ ] 2. Test the AI on its own. Waiting for your prompt
+- [x] 1. Write the AI's instructions
+- [x] 2. Test the AI on its own
 - [ ] 3. Build a demo interface. Waiting for your prompt
 - [ ] 4. Evals: decide what to mark. Waiting for your prompt
 - [ ] 5. Evals: make my golden set. Waiting for your prompt
