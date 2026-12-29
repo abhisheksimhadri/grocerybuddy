@@ -84,18 +84,20 @@ Checks:
 - [ ] **Does it work?** Use a list of 5 items and enter prices for 3 of them. Pass if the total is the sum of those 3, it says "2 items without a price", and it says it can't confirm the list is within budget.
 - [ ] **Does it work?** Enter one price dated 14 days ago and another dated 15 days ago. Pass if the first is used with its date and the second shows "No price found".
 
-### 15. Rimi's prices
+### 15. Rimi's and Selver's prices
 
-- [ ] You: check that Rimi's terms allow its prices to be read. If they don't, skip to milestone 16 and keep entering Rimi's prices by hand
-- [ ] Look up Rimi's products, pack sizes and prices
+- [ ] You: check that Rimi's terms allow its prices to be read
+- [ ] You: ask Selver for permission to read its prices
+- [ ] Build our own price search for each shop that is cleared, with no cart features. Keep entering prices by hand for a shop that isn't. If neither is cleared, skip to milestone 16
+- [ ] Stop checking a shop the first time it refuses or says there are too many requests
 - [ ] Reuse prices for 7 days, and use the last known price if a check fails
 - [ ] Show each shop's progress and the message when a shop fails
 
 Checks:
 
-- [ ] **Does it work?** Look up 10 items from the example week, then open the same 10 products on Rimi's website on the same day. Pass if all 10 prices and pack sizes match.
-- [ ] **Is the AI good?** Look up quark, skyr, kidney beans, rice and chicken breast. Pass if all 5 products are that food, and not a flavoured dessert, ready meal or different food.
-- [ ] **Does it work?** Block the connection to Rimi and check prices. Pass if it says "I couldn't check Rimi" and still shows saved prices with their dates.
+- [ ] **Does it work?** For each cleared shop, look up 10 items from the example week, then open the same 10 products on its website on the same day. Pass if all prices and pack sizes match.
+- [ ] **Is the AI good?** For each cleared shop, look up quark, skyr, kidney beans, rice and chicken breast. Pass if every product chosen is the plain food, not a flavoured, marinated or ready-made version, and a food with no plain product shows "No price found".
+- [ ] **Does it work?** For each cleared shop, make a test copy of it answer "too many requests" and check prices. Pass if the app sends that shop exactly 1 request, says "I couldn't check" with the shop's name, and still shows saved prices with their dates.
 
 ### 16. Over budget: offer swaps
 

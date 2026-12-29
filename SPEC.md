@@ -230,8 +230,8 @@ The app starts from the last approved plan with up-to-date prices. The person on
 
 | Shop | Where prices come from in version 1 |
 |---|---|
-| **Rimi** | Read from its website, once its terms have been checked. Until then, entered by hand. |
-| **Selver** | Entered by hand, until Selver gives permission to read its prices. |
+| **Rimi** | Read from its website by the app's own price search, once its terms have been checked. Until then, entered by hand. |
+| **Selver** | Read from its website by the app's own price search, once Selver gives permission. Until then, entered by hand. |
 | **Coop** | Entered by hand. Former Prisma stores count as Coop. |
 | **Maxima** | One shop. The person picks the size they use (X, XX or XXX), because the range may differ. Entered by hand. |
 | **Lidl** | Read from its website if testing shows it covers Estonia and its terms allow it. Otherwise entered by hand. |
@@ -307,11 +307,11 @@ If the AI is down, saved plans and lists still open, and the in-shop list still 
 
 Undoing a change is free. The week starts on Monday.
 
-An early estimate is about €9 a month to look up prices for one household at three shops. Review the €10 cap before inviting others.
+The app's own price search for Rimi and Selver has no fee per look-up. Lidl and Barbora may have one, depending on how their prices are read. Review the €10 cap before inviting others.
 
 ## 11. Other apps, and what it must never do in them
 
-The only outside services are the shops' websites. In Rimi, Lidl and Barbora, it only looks up products, pack sizes and prices. For Selver, Coop and Maxima it starts with no connection at all.
+The only outside services are the shops' websites. In Rimi, Selver, Lidl and Barbora, it only looks up products, pack sizes and prices. For Coop and Maxima it starts with no connection at all.
 
 In **every** shop it must never:
 
@@ -369,6 +369,7 @@ All four must be true before inviting other households:
 | Over budget: show swaps, don't change anything | The person has already approved those meals. |
 | Next week starts from the last plan | It's quickest, and easy to check that nothing else changed. |
 | Last known price for up to 14 days | It's more useful than a gap, and is still a price the shop really showed. |
+| The app has its own price search for Rimi and Selver, with no cart features | It avoids a fee for every look-up, and our limits are built in. The cost is that we must fix it if a shop changes its website. |
 | Buttons and lists, not a chat | People look at the list many times, so it should stay in one place. |
 | English only | Each extra language means testing every AI answer again. |
 | Own household first, then 5 to 10 others | Others show whether it works for people who eat differently. |
@@ -388,6 +389,7 @@ All four must be true before inviting other households:
 ## 16. Still to find out
 
 - Whether the example week fits €120. We need real prices first.
+- Whether Selver will give permission to read its prices.
 - Whether Rimi's, Lidl's and Barbora's terms allow their prices to be read, and whether Lidl's covers Estonia.
 - Whether 2 plans and 8 changes a week for 11 households fit in €5 a month.
 - Whether every former Prisma store has now become Coop.
