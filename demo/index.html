@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>grocerybuddy demo</title>
+<meta name="claude:search" content="A working demo of an AI meal and grocery planner. A person picks a sample request or types one, watches each step the AI and the code take, and gets a week of meals, ingredients and a shopping list with prices by shop. Yellow and aubergine page with a chat, an editable household panel and a Saved data or Live switch. Also called a meal planner, grocery list or AI agent demo.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d0b1f);--ink:light-dark(#2f0f33,#fbeffc);--soft:light-dark(#6b4a6e,#cdb0d0);--line:light-dark(#e6d9e7,#4a2a4d);--field:light-dark(#fff,#2a122d);--sun:#ffc21a;--plum:#4a1450;--ai:light-dark(#4a1450,#f3c9f7);--aibg:light-dark(#f6e6f8,#43204a);--code:light-dark(#7a4b00,#ffd766);--codebg:light-dark(#fff3cf,#3d2c08);--hot:#d92b2b;--hotink:light-dark(#b81d1d,#ff9d92);--mark:light-dark(#ffe9a3,#5b430c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Gabarito,Figtree,sans-serif;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:23px}h3{font-size:19px}p{margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;border:0;border-radius:12px;padding:9px 16px;font-weight:600;cursor:pointer;background:var(--aibg);color:var(--ai)}
+button:hover{filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}
+button.go{background:var(--plum);color:#fff}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+input,textarea{width:100%;background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:9px 11px;min-height:44px}
+textarea{resize:vertical;display:block}
+.top{background:var(--sun);color:#2f0f33;padding:clamp(20px,3.4vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:auto}
+.head{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-between;align-items:end}
+.head p{max-width:56ch;margin-top:8px;font-size:17px}
+.mode{display:flex;background:#2f0f33;border-radius:14px;padding:4px}
+.mode button{background:none;color:#fff;min-height:44px}.mode button[aria-pressed=true]{background:#fff;color:#2f0f33}
+.picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:22px}
+.picks button{background:#fff;color:#2f0f33;text-align:left;padding:14px 16px;border-radius:16px;font-weight:400;font-size:15px;line-height:1.4;display:flex;flex-direction:column;justify-content:flex-start}
+.picks b{display:block;font:700 19px/1.2 Gabarito,sans-serif;margin-bottom:4px}
+.picks span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.note{border-radius:14px;background:#2f0f33;color:#fff;padding:14px 16px;margin-top:14px;font-size:15px}
+.note button{background:var(--sun);color:#2f0f33;margin:10px 8px 0 0}.note button.no{background:none;color:#fff;border:1.5px solid #fff}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:clamp(20px,3vw,44px);max-width:1240px;margin:auto;padding:26px max(4vw,16px) 40px}
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.flow li{list-style:none;border-radius:12px;padding:12px;font-size:14px;line-height:1.35}
+.flow,.steps{margin:0;padding:0}.flow b{display:block;font-size:15px}
+.ai{background:var(--aibg);color:var(--ai)}.code{background:var(--codebg);color:var(--code)}.you{border:1.5px solid var(--line)}
+#log{display:grid;gap:22px}
+.me{justify-self:end;max-width:min(620px,92%);background:var(--plum);color:#fff;border-radius:18px 18px 4px 18px;padding:12px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.turn{display:grid;gap:14px}
+.steps{display:grid;gap:5px;font-size:15px}
+.steps li{list-style:none;display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:start}
+.steps i{font-style:normal;font-weight:700;font-size:13px;border-radius:7px;text-align:center;padding:2px 0}
+.steps .run::after{content:" …"}.steps .bad{color:var(--hotink);font-weight:600}
+.say{font-size:17px;max-width:70ch;display:grid;gap:10px;overflow-wrap:anywhere}
+.say ul{margin:0;padding-left:20px}
+.card{border:1.5px solid var(--line);border-radius:18px;overflow:hidden}
+.card>header{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between;align-items:baseline;padding:14px 16px;background:var(--codebg)}
+.card>header span{font-size:15px;color:var(--code);font-weight:600}
+.card .in{padding:14px 16px;display:grid;gap:10px}
+.big{font:700 34px/1 Gabarito,sans-serif}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--soft)}
+th,td{padding:9px 16px;border-top:1px solid var(--line);vertical-align:top}
+td small,.soft{color:var(--soft);font-size:14px}td small{display:block}
+td.new{background:var(--mark)}.num{text-align:right;white-space:nowrap}
+.warn{color:var(--hotink);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 14px}
+.ticks label{display:flex;gap:9px;align-items:center;min-height:44px}
+.ticks input,.shops input{width:22px;height:22px;min-height:0;accent-color:var(--plum);flex:none}
+form#ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-top:22px;align-items:end}
+aside{align-self:start;display:grid;gap:14px;border-left:1.5px solid var(--line);padding-left:clamp(16px,2vw,28px)}
+aside label,fieldset{display:grid;gap:4px;font-weight:600;font-size:15px}
+fieldset{border:0;margin:0;padding:0}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.shops{display:flex;gap:18px}.shops label{display:flex;align-items:center;gap:8px;min-height:44px}
+.grid{display:grid;grid-template-columns:44px repeat(3,minmax(0,1fr));gap:4px 6px;align-items:center;font-size:14px;font-weight:500}
+.grid input{text-align:center;padding:4px;min-height:44px}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+details .in{font-size:14px;display:grid;gap:4px}
+footer{background:var(--plum);color:#fff;padding:22px max(4vw,16px);font-size:15px}
+footer p{max-width:90ch;margin-block:4px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}aside{border:0;border-top:1.5px solid var(--line);padding:22px 0 0}}
+@media(max-width:640px){.picks,.flow{grid-template-columns:minmax(0,1fr)}.picks span{-webkit-line-clamp:2}form#ask{grid-template-columns:1fr}
+.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-top:1px solid var(--line)}.stack td{border:0;padding:4px 16px 4px 6.6em;text-align:left;white-space:normal}.stack td::before{content:attr(data-l);float:left;width:5em;margin-left:-5.6em;color:var(--soft);font-weight:600}}
+@media(prefers-reduced-motion:no-preference){.run i{animation:p 1.2s infinite alternate}@keyframes p{to{opacity:.45}}}
+</style></head><body>
+<div class="top"><div class="wrap">
+  <div class="head"><div><h1>grocerybuddy demo</h1><p>Tell it who is eating and your budget. The AI plans the week, and the code finds the cheapest prices and adds them up.</p></div>
+    <div><div class="mode" role="group" aria-label="Where prices come from"><button id="saved" aria-pressed="true">Saved data</button><button id="live" aria-pressed="false">Live</button></div></div></div>
+  <div id="modeNote" class="note" hidden></div>
+  <div class="picks" id="picks"></div>
+</div></div>
+<main>
+  <section aria-label="Conversation">
+    <div id="start"><h2 style="margin-bottom:12px">How a week works</h2><ol class="flow">
+      <li class="you"><b>You</b>say what you need</li><li class="ai"><b>AI</b>plans every meal</li><li class="you"><b>You</b>change or approve it</li><li class="ai"><b>AI</b>lists ingredients and picks suitable products</li><li class="code"><b>Code</b>finds the cheapest and does the sums</li></ol>
+      <p class="soft" style="margin-top:14px">Tap a request above, or type your own below. The first time, Claude asks you to allow this page to use it.</p></div>
+    <div id="log" aria-live="polite"></div>
+    <form id="ask"><label for="box" hidden>Your message</label><textarea id="box" rows="2" maxlength="2000" placeholder="Swap Thursday's dinner for something with chicken"></textarea><div class="row"><button class="go" id="send">Send</button><button type="button" id="stop" hidden>Stop</button></div></form>
+  </section>
+  <aside id="known" aria-label="What the AI knows"></aside>
+</main>
+<footer><div class="wrap"><p>A demo, not the product. The AI's answers are real. Saved prices came from Rimi's and Selver's online shops, and may have changed since.</p><p>It never logs in to a shop, fills a cart, orders or pays.</p></div></footer>
+<script src="logic.js"></script><script src="app.js"></script>
+</body></html>
