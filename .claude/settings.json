@@ -1,0 +1,12 @@
+{
+  "enabledMcpjsonServers": ["selver-mcp-cloud"],
+  "permissions": {
+    "deny": [
+      "mcp__selver-mcp-cloud__add_to_cart",
+      "mcp__selver-mcp-cloud__remove_from_cart",
+      "mcp__selver-mcp-cloud__clear_cart",
+      "mcp__selver-mcp-cloud__view_cart",
+      "mcp__selver-mcp-cloud__get_browser_sync_script"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "selver-mcp-cloud": {
+      "command": "node",
+      "args": ["/opt/selver-mcp/dist/index.js"],
+      "env": { "NODE_USE_ENV_PROXY": "1" }
+    }
+  }
+}
