@@ -25,7 +25,7 @@ const EXAMPLES = [
 const fresh = week => ({ turns: [], plan: week ? structuredClone(WEEK) : null, before: null, approved: week, budget: 0,
   items: week ? WEEK_ITEMS.map(([item, amount, unit]) => ({ item, amount, unit, have: false })) : [], matches: {}, list: null, swaps: null });
 let S = { known: household(), ...fresh(false) };
-let live = [], mode = 'saved', liveUsed = 0, saved = { date: '', products: [] }, instructions = '', busy = null, sample = null, mcp = null;
+let live = [], mode = 'saved', liveUsed = 0, saved = { date: '', products: [] }, instructions = '', busy = null, sample = null, mcp = null, loaded = false;
 const products = () => [...saved.products, ...live];
 const today = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const budget = () => S.budget || S.known.budget;
@@ -97,6 +97,13 @@ const obj = (properties, required = Object.keys(properties)) => ({ type: 'object
 const arr = items => ({ type: 'array', items });
 const meal = obj({ dish: str, people: { type: 'number', description: '0 if not eating at home' } });
 const extras = arr(obj({ when: str, what: str }));
+// claude.ai refuses a tool whose schema nests more than 8 levels, so amounts travel as "item | amount | unit" lines.
+const amounts = description => ({ type: 'array', items: { type: 'string' }, description });
+const readAmount = line => {
+  const [item, amount, unit] = String(line).split('|').map(x => x.trim());
+  if (!item || !amount || !Number.isFinite(+amount) || !['g', 'ml', 'pieces'].includes(unit)) throw new Error(`I can't read "${line}". Write it as: item | amount | g, ml or pieces`);
+  return { item, amount: +amount, unit };
+};
 
 function tools(turn) {
   const step = (by, text, state = 'done') => { const s = { by, text, state }; turn.steps.push(s); draw(); return s; };
@@ -136,11 +143,12 @@ function tools(turn) {
         return { meals: mealCount(next), changed, needs_approval_again: true };
       }),
     wrap('save_ingredients', 'Save the ingredients for the whole week, dish by dish, for everyone eating, including protein extras, oil and spices. The app adds them up, marks what is already in the cupboard and shows the list. Returns the totals. Use the same name for the same food in every dish.',
-      obj({ dishes: arr(obj({ dish: { type: 'string', description: 'With its days' }, ingredients: arr(obj({ item: str, amount: num, unit: { type: 'string', enum: ['g', 'ml', 'pieces'] } })) })) }), input => {
-        checkFood(JSON.stringify(input.dishes));
-        step('AI', `Worked out the ingredients for ${(input.dishes || []).length} dishes`);
+      obj({ dishes: arr(obj({ dish: { type: 'string', description: 'With its days' }, ingredients: amounts('One line each: item | amount | unit. The unit is g, ml or pieces. Such as: rice | 500 | g') })) }), input => {
+        const dishes = (input.dishes || []).map(d => ({ dish: d.dish, ingredients: (d.ingredients || []).map(readAmount) }));
+        checkFood(JSON.stringify(dishes));
+        step('AI', `Worked out the ingredients for ${dishes.length} dishes`);
         const had = S.items.filter(i => i.have).map(i => i.item.toLowerCase());
-        S.items = addUp(input.dishes, S.known.have).map(i => ({ ...i, have: i.have || had.includes(i.item.toLowerCase()) }));
+        S.items = addUp(dishes, S.known.have).map(i => ({ ...i, have: i.have || had.includes(i.item.toLowerCase()) }));
         S.list = null;
         show({ type: 'items' });
         step('Code', `Added them up into ${S.items.length} items. ${S.items.filter(i => i.have).length} are already in the cupboard`);
@@ -192,13 +200,14 @@ function tools(turn) {
         step('Code', `Picked the cheapest of those, worked out full packs and added up ${euro(l.total)}`);
         return brief(l);
       }),
-    wrap('price_swaps', 'Price some possible swaps without changing anything, and show them with the saving for each. For each swap send how every affected ingredient changes: minus to take away, plus to add. A new ingredient also needs product_ids. Needs a shopping list first.',
-      obj({ swaps: arr(obj({ label: { type: 'string', description: 'Such as: Swap the skyr for low-fat quark' }, changes: arr(obj({ item: str, change: num, unit: { type: 'string', enum: ['g', 'ml', 'pieces'] }, product_ids: arr(str) }, ['item', 'change', 'unit'])) })) }), input => {
+    wrap('price_swaps', 'Price some possible swaps without changing anything, and show them with the saving for each. For each swap send how every affected ingredient changes: minus to take away, plus to add. If a swap adds an ingredient that is not in the list yet, also send its products in new_items. Needs a shopping list first.',
+      obj({ swaps: arr(obj({ label: { type: 'string', description: 'Such as: Swap the skyr for low-fat quark' }, changes: amounts('One line each: item | change | unit. Such as: skyr | -1550 | g') })), new_items: arr(obj({ item: str, product_ids: arr(str) })) }, ['swaps']), input => {
         if (!S.list) throw new Error('Make the shopping list first.');
-        const offered = (input.swaps || []).slice(0, 6).map(s => ({ label: String(s.label).slice(0, 140), changes: s.changes || [] }));
+        const offered = (input.swaps || []).slice(0, 6).map(s => ({ label: String(s.label).slice(0, 140), changes: (s.changes || []).map(readAmount).map(c => ({ item: c.item, change: c.amount, unit: c.unit })) }));
         if (!offered.length) throw new Error('No swaps were sent.');
         const ids = new Set(products().map(p => p.id));
-        for (const s of offered) for (const c of s.changes) { checkFood(c.change > 0 ? c.item : ''); if ((c.product_ids || []).length && !S.matches[String(c.item).toLowerCase()]?.length) S.matches[String(c.item).toLowerCase()] = c.product_ids.filter(i => ids.has(i)); }
+        for (const s of offered) for (const c of s.changes) if (c.change > 0) checkFood(c.item);
+        for (const n of input.new_items || []) { const key = String(n.item).toLowerCase(); if (!S.matches[key]?.length) S.matches[key] = (n.product_ids || []).filter(i => ids.has(i)); }
         // Swaps that save nothing are reported to the AI but not offered to the person.
         const all = priceSwaps(S.items, S.matches, products(), offered), useful = offered.filter((s, i) => all.swaps[i].saving == null || all.swaps[i].saving > 0);
         const r = useful.length ? priceSwaps(S.items, S.matches, products(), useful) : { ...all, swaps: [], together: { total: all.before, saving: 0 } };
@@ -222,15 +231,16 @@ function tools(turn) {
 }
 
 // ---- Asking the AI ----
-const ERR = { not_granted: "Claude isn't allowed on this page, so the demo can't answer. Reload the page and choose Allow.", sampling_disabled: "Claude isn't available for this account.", rate_limited: "You've reached a Claude limit. Wait a little, then try again.", session_expired: 'Sign in to claude.ai again, then try again.', tools_unavailable: "This view can't run the AI's tools. Open the page in claude.ai.", refused: 'Claude declined that message. Try different words.' };
+const ERR = { not_granted: "Claude isn't allowed on this page, so the demo can't answer. Reload the page and choose Allow.", sampling_disabled: "Claude isn't available for this account.", rate_limited: "You've reached a Claude limit. Wait a little, then try again.", session_expired: 'Sign in to claude.ai again, then try again.', tools_unavailable: "This view can't run the AI's tools. Open the page in claude.ai.", invalid_request: "This page has a fault, so Claude didn't get your message. Nothing was changed.", refused: 'Claude declined that message. Try different words.' };
 async function send(text) {
   text = text.trim();
   if (busy) return;
+  if (!loaded) { flash('Connecting to Claude…'); await loading; if (busy) return; $('modeNote').hidden = !!sample; }
   if (!sample) { flash("Claude isn't available here. Open this page in claude.ai to use it."); return; }
   if (!instructions) { flash("The AI's instructions haven't loaded yet. Wait a moment, or reload the page."); return; }
   const keep = structuredClone({ plan: S.plan, before: S.before, approved: S.approved, items: S.items, matches: S.matches, list: S.list, swaps: S.swaps, budget: S.budget });
   const turn = { me: text, steps: [], views: [], raw: '', cut: 0, text: '', error: '' };
-  S.turns.push(turn); busy = turn; turn.wait = 'Reading your message'; draw(); turnInView();
+  S.turns.push(turn); busy = turn; turn.wait = 'Reading your message'; paint(); turnInView();
   const ctl = turn.ctl = new AbortController(), slow = setTimeout(() => { turn.wait = 'This is taking longer than usual'; draw(); }, 30e3);
   const chat = S.turns.slice(0, -1).filter(t => t.text && !t.error).flatMap(t => [{ role: 'user', content: t.me || '(empty message)' }, { role: 'assistant', content: t.text }]).slice(-16);
   try {
@@ -248,7 +258,7 @@ async function send(text) {
   }
   clearTimeout(slow); delete turn.ctl; busy = null; draw(); keepHot();
 }
-const turnInView = () => $('log').lastElementChild?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+const turnInView = () => $('log').lastElementChild?.previousElementSibling.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
 
 // ---- Drawing ----
 function md(t) {
@@ -347,19 +357,19 @@ function start(d) {
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data);
 $('box').addEventListener('input', keepHot);
-$('send').disabled = true;
-(async () => {
+const files = (async () => {
   const text = async f => { const r = await fetch(f); if (!r.ok) throw new Error(f); return r.text(); };
   try {
     [instructions, saved] = [await text('system-prompt.md'), parseSaved(await text('saved-results.md'))];
     if (!instructions.includes('You are grocerybuddy') || !saved.products.length) throw new Error('empty');
   } catch { flash("I couldn't load the AI's instructions or the saved prices, so the demo has stopped. Reload the page."); return; }
-  mcp = await window.claude?.use?.('mcp').catch(() => null) ?? null;
 })();
-(async () => {
+(async () => { mcp = await window.claude?.use?.('mcp').catch(() => null) ?? null; })();
+const asking = (async () => {
   sample = await window.claude?.use?.('sample').catch(() => null) ?? null;
   const lim = sample && await sample.limits().catch(() => null);
   if (!sample || (lim && !lim.tools)) { sample = null; flash("The AI can't run in this view. Open this page in claude.ai, signed in to your account."); }
   paint();
 })();
+const loading = Promise.all([files, asking]).then(() => { loaded = true; });
 }
