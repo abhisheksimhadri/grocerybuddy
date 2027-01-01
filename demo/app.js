@@ -1,7 +1,7 @@
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const LIVE_MAX = 10, LIVE_AGE = 30 * 60e3, SHOPS = ['Rimi', 'Selver'];
+const LIVE_MAX = 25, LIVE_AGE = 30 * 60e3, SHOPS = ['Rimi', 'Selver'];
 const APIFY = 'Apify', RIMI = 'studio-amba/rimi-ee-scraper';
 
 // ---- The example household and requests, all from SPEC.md ----
@@ -23,9 +23,9 @@ const EXAMPLES = [
 
 // ---- State ----
 const fresh = week => ({ turns: [], plan: week ? structuredClone(WEEK) : null, before: null, approved: week, budget: 0,
-  items: week ? WEEK_ITEMS.map(([item, amount, unit]) => ({ item, amount, unit, have: false })) : [], matches: {}, list: null, swaps: null });
+  items: week ? WEEK_ITEMS.map(([item, amount, unit]) => ({ item, amount, unit, have: false })) : [], matches: {}, list: null, swaps: null, tried: [] });
 let S = { known: household(), ...fresh(false) };
-let live = [], mode = 'saved', liveUsed = 0, saved = { date: '', products: [] }, instructions = '', busy = null, sample = null, mcp = null, loaded = false;
+let live = [], mode = 'saved', liveUsed = 0, liveCap = 0, checkAll = true, saved = { date: '', products: [] }, instructions = '', busy = null, sample = null, mcp = null, loaded = false;
 const products = () => [...saved.products, ...live];
 const today = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const budget = () => S.budget || S.known.budget;
@@ -36,6 +36,9 @@ const PAGE_NOTES = `
 The text above is who you are and how you behave. Follow it exactly. These notes only explain the page you are in.
 - The page is "the app". It counts meals, adds up ingredients and does every sum. You reach it through your tools, and you decide when to use them.
 - What you send with save_plan, change_plan, save_ingredients, make_shopping_list and price_swaps appears on the page as a table. So don't repeat a plan table, ingredient list, shopping list or prices for each item in your reply. Write the opening line, the main total if there is one, anything the person must know, and the next step or question.
+- Prices on this page come from two places: saved ones from Rimi and Selver, and Rimi's website when Live is on. Selver can't be checked live here. Coop, Maxima, Lidl and Barbora can't be checked at all here: say so in one short sentence if they ask for them.
+- Only the person can turn Live on, because it costs them money. If they ask for missing prices while Live is off, searching again finds nothing new, so say in one or two sentences that the button under your reply checks them at Rimi. If Live is on, use look_up_prices for every missing item, then make_shopping_list. Try a different Estonian word once for anything not found.
+- This page has nowhere to type a price, so don't ask for shelf prices or offer to add them.
 - Use only numbers the tools returned or the app gave you.
 - Don't use a tool when you refuse or ask a question.
 - For a change to a plan, use change_plan with only the meals that change. The app keeps the rest word for word.
@@ -49,7 +52,7 @@ The text above is who you are and how you behave. Follow it exactly. These notes
 function stateNote() {
   const k = S.known, plan = p => p ? JSON.stringify(p) : 'none';
   return `[From the app, not visible to the user.
-Today: ${today()}. Prices: ${mode === 'live' ? "live from Rimi, and saved for Selver" : 'saved, checked ' + saved.date}.
+Today: ${today()}. Prices: ${mode === 'live' ? `Live is on for Rimi, ${liveCap - liveUsed} look-ups left. Selver's are saved` : 'Live is off. Saved prices, checked ' + saved.date}.
 What you know about this household: ${k.adults} adults, ${k.teens} teenagers, ${k.children} children. Weekly food budget €${k.budget}${S.budget && S.budget !== k.budget ? `, and €${S.budget} asked for this week` : ''}. Foods to avoid: ${k.avoid || 'none'}. Likes: ${k.likes || 'not given'}. Protein target for one adult: ${k.protein ? 'about ' + k.protein + ' g a day' : 'none'}. Shops they will visit: ${k.shops.join(' and ') || 'not given'}. Already in the cupboard: ${k.have || 'nothing'}.
 People eating at home (breakfast/lunch/dinner): ${DAYS.map(d => d + ' ' + MEALS.map(m => k.meals[d][m]).join('/')).join(', ')}. That is ${homeCount()} meals.
 Current plan (${S.plan ? (S.approved ? 'approved' : 'not approved yet') + ', ' + mealCount(S.plan) + ' meals' : 'none yet, this is their first week'}): ${plan(S.plan)}
@@ -69,7 +72,7 @@ try { liveCache = JSON.parse(localStorage.getItem('gb-live') || '{}'); } catch {
 async function rimiLive(search) {
   const key = search.toLowerCase().trim(), hit = liveCache[key];
   if (hit && Date.now() - hit.t < LIVE_AGE) return { rows: hit.rows, reused: Math.max(1, Math.round((Date.now() - hit.t) / 60e3)) };
-  if (liveUsed >= LIVE_MAX) return { limit: true, rows: [] };
+  if (liveUsed >= liveCap) return { limit: true, rows: [] };
   liveUsed++;
   const run = blocks(await mcp.callTool(APIFY, 'call-actor', { actor: RIMI, input: { searchQuery: search, maxResults: 15, proxyConfiguration: { useApifyProxy: false } }, callOptions: { maxTotalChargeUsd: 0.1 }, waitSecs: 45 })).find(x => x.runId);
   if (!run) throw new Error('unexpected format');
@@ -88,6 +91,7 @@ async function rimiLive(search) {
 const WHY = { needs_reauth: 'Apify needs you to sign in again in claude.ai, under Settings, Connectors', server_not_connected: "Apify isn't connected in claude.ai", not_in_manifest: "Apify isn't allowed for this page", approval_required: "the look-up wasn't approved", blocked_by_policy: "Apify isn't available to this page", rate_limited: 'there were too many requests' };
 function backToSaved(e) {
   if (mode === 'saved') return;
+  S.tried = [];
   setMode('saved', `Live prices stopped, because ${WHY[e.code] || (e.message === 'unexpected format' ? "Rimi's results came back in a form this page doesn't know" : "Apify didn't answer as expected")}. You're back on saved prices from ${saved.date}. Nothing was guessed.`);
 }
 
@@ -122,7 +126,7 @@ function tools(turn) {
     return changed;
   };
   const totalUp = () => { S.list = shoppingList(S.items, S.matches, products(), budget(), S.known.shops); show({ type: 'list', list: S.list }); return S.list; };
-  const brief = l => ({ total: euro(l.total), against_budget: l.verdict, one_shop: l.oneShop, no_price_found_for: l.missing, bought_at: [...new Set(l.rows.map(r => r.product.shop))], check_in_shop: l.rows.filter(r => r.product.warn).map(r => r.item) });
+  const brief = l => ({ total: euro(l.total), against_budget: l.verdict, one_shop: l.oneShop, no_price_found_for: l.missing, sold_in_another_unit: l.otherUnit.length ? `${l.otherUnit.join(', ')}: call this again with amount for these` : 'none', bought_at: [...new Set(l.rows.map(r => r.product.shop))], check_in_shop: l.rows.filter(r => r.product.warn).map(r => r.item) });
 
   return [
     wrap('save_plan', 'Save a whole new week of meals and show it to the person. Returns the meal count. Send all seven days. If a lunch is made from the dinner before, call it Leftovers.',
@@ -154,20 +158,22 @@ function tools(turn) {
         step('Code', `Added them up into ${S.items.length} items. ${S.items.filter(i => i.have).length} are already in the cupboard`);
         return { to_buy: S.items.filter(i => !i.have).map(i => `${i.item}: ${showAmount(i.amount, i.unit)}`), already_have: S.items.filter(i => i.have).map(i => i.item) };
       }),
-    wrap('look_up_prices', 'Find products, pack sizes and prices at the shops this person visits. Send every food you need in one call, most important first. Returns products with ids. A food with no products has no price.',
+    wrap('look_up_prices', 'Find products, pack sizes and prices at the shops this person visits. Send every food you need in one call, most important first. Returns products with ids. A food with no products has no price. If some are not_checked_yet, call it again with only those.',
       obj({ foods: arr(obj({ food: { type: 'string', description: 'In English, such as low-fat quark' }, search: { type: 'string', description: 'The Estonian word to search for, such as kohupiim. Nothing about the household.' } })) }), async input => {
         const foods = (input.foods || []).slice(0, 40).map(f => ({ food: String(f.food || '').slice(0, 60), search: String(f.search || f.food || '').slice(0, 40) })).filter(f => f.food);
         if (!foods.length) throw new Error('No foods were sent.');
         step('AI', `Asked for prices for ${foods.length} foods: ${foods.map(f => f.food).join(', ')}`);
-        const out = {}, from = f => findSaved(saved.products, f.food, f.search).filter(p => S.known.shops.includes(p.shop));
-        const began = Date.now(), notes = [], queue = [...foods];
+        const out = {}, later = [], from = f => findSaved(saved.products, f.food, f.search).filter(p => S.known.shops.includes(p.shop));
+        const began = Date.now(), notes = [], queue = [...foods].sort((a, b) => !!from(a).length - !!from(b).length);
         const one = async f => {
           let rows = from(f);
-          if (mode === 'live' && S.known.shops.includes('Rimi') && busy === turn && Date.now() - began < 80e3) {
+          const wanted = mode === 'live' && S.known.shops.includes('Rimi') && (checkAll || !rows.length);
+          if (wanted && Date.now() - began > 100e3) later.push(f.food);
+          else if (wanted && busy === turn) {
             const s = step('Code', `Checking Rimi for ${f.food} ("${f.search}")`, 'run');
             try {
               const r = await rimiLive(f.search);
-              if (r.limit) { s.text = `Reached the limit of ${LIVE_MAX} live look-ups. Used saved prices for ${f.food}`; notes.push(`Live limit reached before ${f.food}`); }
+              if (r.limit) { s.text = `Reached the limit of ${liveCap} live look-ups, so ${f.food} wasn't checked at Rimi`; notes.push(`Live limit reached before ${f.food}`); }
               else {
                 for (const p of r.rows) if (!live.some(x => x.id === p.id)) live.push(p); else live = live.map(x => x.id === p.id ? p : x);
                 rows = [...r.rows, ...rows.filter(p => p.shop !== 'Rimi')];
@@ -180,13 +186,13 @@ function tools(turn) {
           out[f.food] = rows;
         };
         await Promise.all([1, 2].map(async () => { while (queue.length) await one(queue.shift()); }));
-        const none = foods.filter(f => !out[f.food].length).map(f => f.food), found = foods.length - none.length;
+        const none = foods.filter(f => !out[f.food].length && !later.includes(f.food)).map(f => f.food), found = foods.length - none.length - later.length;
         step('Code', `${mode === 'live' ? 'Finished checking' : `Read saved prices from ${saved.date}`}: ${found} foods found` + (none.length ? `, no price for ${none.join(', ')}` : ''));
         const max = Math.max(5, Math.min(14, Math.floor(200 / Math.max(1, found))));
-        return { notes: [...new Set(notes)], no_price_found: none, products: Object.fromEntries(foods.filter(f => out[f.food].length).map(f => [f.food, SHOPS.flatMap(s => out[f.food].filter(p => p.shop === s).slice(0, max)).map(p => `${p.id} | ${p.shop} | ${p.name} | ${euro(p.price)} | ${euro(p.unitPrice)} per ${p.per === 'each' ? 'piece' : p.per}`)])) };
+        return { notes: [...new Set(notes)], not_checked_yet: later, no_price_found: none, products: Object.fromEntries(foods.filter(f => out[f.food].length).map(f => [f.food, SHOPS.flatMap(s => out[f.food].filter(p => p.shop === s).slice(0, max)).map(p => `${p.id} | ${p.shop} | ${p.name} | ${euro(p.price)} | ${euro(p.unitPrice)} per ${p.per === 'each' ? 'piece' : p.per}`)])) };
       }),
     wrap('make_shopping_list', 'Build and show the shopping list. For each ingredient still to buy, send the ids of every product that really is that food, from every shop. If the item says low-fat, plain or wholewheat, only send products that are. The app picks the cheapest per kilo, litre or piece, works out full packs and adds up the total. Returns the total against the budget. Send week_budget only if the person named a new one.',
-      obj({ matches: arr(obj({ item: { type: 'string', description: 'Exactly as in the ingredients' }, product_ids: arr(str) })), week_budget: num }, ['matches']), input => {
+      obj({ matches: arr(obj({ item: { type: 'string', description: 'Exactly as in the ingredients' }, product_ids: arr(str), amount: { type: 'string', description: 'Only if the shop sells it in another unit than the ingredient list: the same amount in that unit, such as: cauliflower | 1 | pieces' } }, ['item', 'product_ids'])), week_budget: num }, ['matches']), input => {
         if (!S.items.length) throw new Error('Save the ingredients first.');
         const ids = new Set(products().map(p => p.id)), names = S.items.map(i => i.item.toLowerCase());
         if (input.week_budget > 0) S.budget = Math.min(2000, input.week_budget);
@@ -194,6 +200,7 @@ function tools(turn) {
           const key = String(m.item).toLowerCase();
           if (!names.includes(key)) throw new Error(`${m.item} isn't in the ingredients. Use the same names: ${S.items.filter(i => !i.have).map(i => i.item).join(', ')}`);
           S.matches[key] = (m.product_ids || []).filter(i => ids.has(i));
+          if (m.amount) { const a = readAmount(m.amount), it = S.items.find(i => i.item.toLowerCase() === key); if (a.amount > 0) { it.amount = a.amount; it.unit = a.unit; } }
         }
         step('AI', `Chose which products really are the right food for ${(input.matches || []).filter(m => (m.product_ids || []).length).length} items`);
         const l = totalUp();
@@ -252,7 +259,7 @@ async function send(text) {
   } catch (e) {
     Object.assign(S, keep); turn.views = []; if (e.code !== 'cancelled') console.error('AI call failed:', e.code, e.message);
     for (const s of turn.steps) if (s.state === 'run') s.state = 'done';
-    turn.text = '';
+    turn.text = ''; S.tried = [];
     turn.error = e.code === 'cancelled' ? 'Stopped. Nothing was changed.' : ERR[e.code] || (keep.plan ? "I couldn't make that change. Your plan is the same as before. Try again." : "I couldn't make a plan. Your details are saved. Try again.");
     if (!$('box').value) $('box').value = text;
   }
@@ -285,6 +292,13 @@ const VIEW = {
   swaps: (v, last) => `<div class="card"><header><h3>Possible swaps</h3><span>Priced by code. Nothing has changed</span></header><table><tbody>${v.swaps.swaps.map((s, n) => `<tr><td>${esc(s.label)}</td><td class="num"><b>${s.saving == null ? 'Unknown' : s.saving > 0 ? 'saves ' + euro(s.saving) : 'saves nothing'}</b></td>${last && S.swaps ? `<td class="num"><button data-swap="${n}">Make this swap</button></td>` : ''}</tr>`).join('')}</tbody></table>
     <div class="in"><p><b>All together: ${euro(v.swaps.together.total)}</b>${v.swaps.missing ? ` + ${v.swaps.missing} items without a price` : ''}, against ${round(v.budget)}</p>${last && S.swaps && v.swaps.swaps.length > 1 ? '<div class="row"><button class="go" data-swap="all">Make all these swaps</button></div>' : ''}</div></div>`
 };
+// Foods on the list without a price that Rimi hasn't been asked about yet.
+const toCheck = () => S.list && mcp && S.known.shops.includes('Rimi') ? S.list.missing.filter(m => !(S.tried || []).includes(m)) : [];
+const liveCost = n => `Starts up to ${n} paid look-ups in your Apify account, about $${(n * .05).toFixed(2)} in total and never more than $${(n * .1).toFixed(2)}.`;
+function offerLive() {
+  const n = toCheck().length;
+  return n ? `<div class="card"><div class="in"><b>${n} ${n === 1 ? 'item has' : 'items have'} no saved price</b><p>${liveCost(n + 4)} It only reads prices.</p><div class="row"><button class="go" data-do="check">Check ${n === 1 ? 'it' : `these ${n}`} at Rimi now</button></div></div></div>` : '';
+}
 let queued = false;
 function draw() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; paint(); }); } }
 function paint() {
@@ -293,7 +307,7 @@ function paint() {
   $('log').innerHTML = S.turns.map((t, i) => `<div class="me">${esc(t.me || '(empty message)')}</div><div class="turn">
     <ol class="steps">${t.steps.map(s => `<li class="${s.state}"><i class="${s.by === 'AI' ? 'ai' : 'code'}">${s.by}</i><span>${esc(s.text)}</span></li>`).join('')}${busy === t && !t.text ? `<li class="run"><i class="ai">AI</i><span>${esc(t.steps.length && t.wait === 'Reading your message' ? 'Working on the next step' : t.wait)}</span></li>` : ''}${!busy && !t.steps.length && t.text ? '<li><i class="ai">AI</i><span>Answered without using any tools</span></li>' : ''}</ol>
     ${t.views.map(v => VIEW[v.type](v, !busy && latest[v.type] === i)).join('')}
-    ${t.text ? `<div class="say">${md(t.text)}</div>` : ''}${t.error ? `<p class="warn">${esc(t.error)}</p>` : ''}</div>`).join('');
+    ${t.text ? `<div class="say">${md(t.text)}</div>` : ''}${t.error ? `<p class="warn">${esc(t.error)}</p>` : ''}${!busy && i === S.turns.length - 1 ? offerLive() : ''}</div>`).join('');
   $('send').disabled = !!busy; $('stop').hidden = !busy;
   document.querySelectorAll('#picks button,#known input').forEach(b => b.disabled = !!busy);
 }
@@ -329,8 +343,8 @@ $('saved').onclick = () => setMode('saved', `Using prices saved on ${saved.date}
 $('live').onclick = () => {
   if (mode === 'live') return;
   if (!mcp) return flash("Live needs the Apify connector, and this view can't reach it. Open the page in claude.ai with Apify connected.");
-  flash(''); $('modeNote').innerHTML = `Live checks Rimi now, through your Apify account. Each look-up starts one paid run there, at about $0.05 and never more than $0.10. This page stops at ${LIVE_MAX} look-ups. Selver stays on saved prices.<br><button id="yesLive">Allow up to ${LIVE_MAX} paid Rimi look-ups</button><button id="noLive" class="no">Stay on saved data</button>`;
-  $('yesLive').onclick = () => setMode('live', `Live is on for Rimi. ${LIVE_MAX - liveUsed} look-ups left. Selver uses prices saved on ${saved.date}.`);
+  flash(''); $('modeNote').innerHTML = `Live checks Rimi now, through your Apify account. ${liveCost(LIVE_MAX)} Selver stays on saved prices.<br><button id="yesLive">Allow up to ${LIVE_MAX} paid Rimi look-ups</button><button id="noLive" class="no">Stay on saved data</button>`;
+  $('yesLive').onclick = () => { liveCap = liveUsed + LIVE_MAX; checkAll = true; setMode('live', `Live is on for Rimi, for up to ${LIVE_MAX} look-ups. Selver uses prices saved on ${saved.date}.`); };
   $('noLive').onclick = () => setMode('saved');
 };
 
@@ -344,6 +358,12 @@ $('log').onclick = e => {
   const b = e.target.closest('button'); if (!b || busy) return;
   if (b.dataset.do === 'approve') { S.approved = true; send('I approve this plan. What do we need?'); }
   if (b.dataset.do === 'list') send(`I already have: ${S.items.filter(i => i.have).map(i => i.item).join(', ') || 'nothing'}. Show me the shopping list for the rest, from ${S.known.shops.join(' and ') || 'the cheapest shops'}.`);
+  if (b.dataset.do === 'check') {
+    const items = toCheck();
+    liveCap = liveUsed + items.length + 4; checkAll = false; S.tried = [...S.list.missing];
+    setMode('live', `Live is on for Rimi, for up to ${items.length + 4} look-ups. Selver uses prices saved on ${saved.date}.`);
+    send(`Check these prices at Rimi now, then update my list: ${items.join(', ')}.`);
+  }
   if (b.dataset.fill) { $('box').value = b.dataset.fill; $('box').focus(); }
   if (b.dataset.swap) send(b.dataset.swap === 'all' ? 'Yes, make all of those swaps.' : `Yes, make this swap: ${S.swaps.offered[b.dataset.swap].label}. Leave the others.`);
 };
@@ -364,7 +384,7 @@ const files = (async () => {
     if (!instructions.includes('You are grocerybuddy') || !saved.products.length) throw new Error('empty');
   } catch { flash("I couldn't load the AI's instructions or the saved prices, so the demo has stopped. Reload the page."); return; }
 })();
-(async () => { mcp = await window.claude?.use?.('mcp').catch(() => null) ?? null; })();
+(async () => { mcp = await window.claude?.use?.('mcp').catch(() => null) ?? null; draw(); })();
 const asking = (async () => {
   sample = await window.claude?.use?.('sample').catch(() => null) ?? null;
   const lim = sample && await sample.limits().catch(() => null);

@@ -44,6 +44,7 @@ function parseSaved(md) {
 function parseLive(items, search, date) {
   if (!Array.isArray(items)) throw new Error('unexpected format');
   const out = [];
+  if (items.length && !items.some(i => i && typeof i.name === 'string' && typeof i.price === 'number')) throw new Error('unexpected format');
   for (const i of items) {
     const m = String(i && i.pricePerUnit || '').match(/^([\d.]+) EUR\/(kg|l|tk)$/);
     if (!i || typeof i.name !== 'string' || typeof i.price !== 'number' || i.inStock === false || !m) continue;
@@ -51,7 +52,6 @@ function parseLive(items, search, date) {
     if (!(i.price > 0 && unitPrice > 0)) continue;
     out.push({ id: 'live' + String(i.productId).replace(/\W/g, ''), shop: 'Rimi', food: search, search, name: i.name.slice(0, 120), price: i.price, unitPrice, per, pack: packSize(i.name, i.price, unitPrice, per), source: "Rimi's website, live", date, url: /^https:\/\/www\.rimi\.ee\//.test(i.url || '') ? i.url : '' });
   }
-  if (items.length && !out.length) throw new Error('unexpected format');
   return out;
 }
 
@@ -130,16 +130,16 @@ function addUp(dishes, have) {
 const FITS = { g: 'kg', ml: 'l', pieces: 'each' };
 // The AI says which products suit. This picks the cheapest one per kilo, litre or piece, and works out full packs.
 function priceItems(items, matches, products, onlyShop) {
-  const rows = [], missing = [];
+  const rows = [], missing = [], otherUnit = [];
   for (const i of items) {
     if (i.have || i.amount <= 0) continue;
     const m = matches[i.item.toLowerCase()] || [];
     const options = products.filter(p => m.includes(p.id) && p.per === FITS[i.unit] && (!onlyShop || p.shop === onlyShop)).sort((a, b) => a.unitPrice - b.unitPrice || a.price - b.price);
-    if (!options.length) { missing.push(i.item); continue; }
+    if (!options.length) { missing.push(i.item); if (products.some(p => m.includes(p.id) && p.per !== FITS[i.unit])) otherUnit.push(i.item); continue; }
     const p = options[0], packs = Math.ceil(i.amount / p.pack - 1e-6);
     rows.push({ item: i.item, need: showAmount(i.amount, i.unit), product: p, packs, cost: cents(packs * p.price) });
   }
-  return { rows, missing, total: cents(rows.reduce((s, r) => s + r.cost, 0)) };
+  return { rows, missing, otherUnit, total: cents(rows.reduce((s, r) => s + r.cost, 0)) };
 }
 function shoppingList(items, matches, products, budget, shops) {
   const r = priceItems(items, matches, products);
