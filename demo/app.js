@@ -25,7 +25,7 @@ const EXAMPLES = [
 const fresh = week => ({ turns: [], plan: week ? structuredClone(WEEK) : null, before: null, approved: week, budget: 0,
   items: week ? WEEK_ITEMS.map(([item, amount, unit]) => ({ item, amount, unit, have: false })) : [], matches: {}, list: null, swaps: null, tried: [] });
 let S = { known: household(), ...fresh(false) };
-let live = [], mode = 'saved', liveUsed = 0, liveCap = 0, checkAll = true, saved = { date: '', products: [] }, instructions = '', busy = null, sample = null, mcp = null, loaded = false;
+let live = [], mode = 'saved', liveUsed = 0, liveCap = 0, checkAll = true, saved = { date: '', products: [], absent: [] }, instructions = '', busy = null, sample = null, mcp = null, loaded = false;
 const products = () => [...saved.products, ...live];
 const today = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const budget = () => S.budget || S.known.budget;
@@ -45,14 +45,14 @@ The text above is who you are and how you behave. Follow it exactly. These notes
 - If a change to an approved plan is also about money, work out the ingredients and prices in the same reply, so you have a real total.
 - When a plan has just been approved, send save_ingredients and then ask what they already have. The person ticks items on the page and answers. Look up prices after that answer.
 - Use tools in as few rounds as you can, and call several together when none needs another's answer. You have about 5 rounds. Write nothing between rounds.
-- Amounts: g, ml or pieces. Eggs and cauliflower in pieces. Bread, vegetables, tinned food and everything else solid in g.
+- Amounts: g, ml or pieces. Eggs in pieces. Bread, cauliflower, other vegetables, tinned food and everything else solid in g.
 - Reply in plain text with simple Markdown: **bold** and "- " lists.
 `;
 
 function stateNote() {
   const k = S.known, plan = p => p ? JSON.stringify(p) : 'none';
   return `[From the app, not visible to the user.
-Today: ${today()}. Prices: ${mode === 'live' ? `Live is on for Rimi, ${liveCap - liveUsed} look-ups left. Selver's are saved` : 'Live is off. Saved prices, checked ' + saved.date}.
+Today: ${today()}. Prices: ${mode === 'live' ? `Live is on for Rimi, ${liveCap - liveUsed} look-ups left. Selver's are saved` : 'Live is off. Saved prices, checked ' + saved.date}. Already looked for, and not sold online by Rimi or Selver: ${saved.absent.join(', ')}.
 What you know about this household: ${k.adults} adults, ${k.teens} teenagers, ${k.children} children. Weekly food budget €${k.budget}${S.budget && S.budget !== k.budget ? `, and €${S.budget} asked for this week` : ''}. Foods to avoid: ${k.avoid || 'none'}. Likes: ${k.likes || 'not given'}. Protein target for one adult: ${k.protein ? 'about ' + k.protein + ' g a day' : 'none'}. Shops they will visit: ${k.shops.join(' and ') || 'not given'}. Already in the cupboard: ${k.have || 'nothing'}.
 People eating at home (breakfast/lunch/dinner): ${DAYS.map(d => d + ' ' + MEALS.map(m => k.meals[d][m]).join('/')).join(', ')}. That is ${homeCount()} meals.
 Current plan (${S.plan ? (S.approved ? 'approved' : 'not approved yet') + ', ' + mealCount(S.plan) + ' meals' : 'none yet, this is their first week'}): ${plan(S.plan)}
@@ -287,13 +287,13 @@ const VIEW = {
   items: (v, last) => last ? `<div class="card"><header><h3>Ingredients for the week</h3><span>Added up by code</span></header><div class="in"><p>Tick what you already have. Ticked items stay off the list.</p><div class="ticks">${S.items.map((i, n) => `<label><input type="checkbox" id="have${n}" data-have="${n}"${i.have ? ' checked' : ''}><span>${esc(i.item)} <span class="soft">${showAmount(i.amount, i.unit)}</span></span></label>`).join('')}</div>${S.list ? '' : '<div class="row"><button class="go" data-do="list">Show my shopping list</button></div>'}</div></div>` : '',
   list: v => { const l = v.list; return `<div class="card"><header><h3>Shopping list</h3><span>Cheapest suitable product, chosen by code</span></header>
     <div class="in"><div class="big">${euro(l.total)}</div><p><b>${esc(l.verdict.replace(euro(l.total) + ' + ', 'plus '))}</b></p><p>${esc(l.oneShop)}</p></div>
-    ${SHOPS.filter(s => l.rows.some(r => r.product.shop === s)).map(s => `<div class="in"><h3>${s}, ${euro(l.rows.filter(r => r.product.shop === s).reduce((n, r) => n + r.cost, 0))}</h3></div><table class="stack"><thead><tr><th>Item</th><th>Product</th><th>Packs</th><th class="num">Price</th></tr></thead><tbody>${l.rows.filter(r => r.product.shop === s).map(r => `<tr><td data-l="Item"><b>${esc(r.item)}</b><small>needs ${esc(r.need)}</small></td><td data-l="Product">${r.product.url ? `<a href="${esc(r.product.url)}">${esc(r.product.name)}</a>` : esc(r.product.name)}<small>${esc(r.product.source)}, ${esc(r.product.date)}</small>${r.product.warn ? `<span class="warn">${esc(r.product.warn)}</span>` : ''}</td><td data-l="Packs">${r.packs} × ${euro(r.product.price)}<small>${euro(r.product.unitPrice)} per ${r.product.per === 'each' ? 'piece' : r.product.per}</small></td><td data-l="Price" class="num"><b>${euro(r.cost)}</b></td></tr>`).join('')}</tbody></table>`).join('')}
+    ${SHOPS.filter(s => l.rows.some(r => r.product.shop === s)).map(s => `<div class="in"><h3>${s}, ${euro(l.rows.filter(r => r.product.shop === s).reduce((n, r) => n + r.cost, 0))}</h3></div><table class="stack"><thead><tr><th>Item</th><th>Product</th><th>Packs</th><th class="num">Price</th></tr></thead><tbody>${l.rows.filter(r => r.product.shop === s).map(r => `<tr><td data-l="Item"><b>${esc(r.item)}</b><small>needs ${esc(r.need)}</small></td><td data-l="Product">${r.product.url ? `<a href="${esc(r.product.url)}">${esc(r.product.name)}</a>` : esc(r.product.name)}<small>${esc(r.product.source)}, ${esc(r.product.date)}</small>${r.product.warn ? `<span class="warn">${esc(r.product.warn)}</span>` : ''}</td><td data-l="Packs">${r.product.loose ? r.need + ' loose' : `${r.packs} × ${euro(r.product.price)}`}<small>${euro(r.product.unitPrice)} per ${r.product.per === 'each' ? 'piece' : r.product.per}</small></td><td data-l="Price" class="num"><b>${euro(r.cost)}</b></td></tr>`).join('')}</tbody></table>`).join('')}
     ${l.missing.length ? `<div class="in"><b>No price found</b><p>${l.missing.map(esc).join(', ')}</p></div>` : ''}</div>`; },
   swaps: (v, last) => `<div class="card"><header><h3>Possible swaps</h3><span>Priced by code. Nothing has changed</span></header><table><tbody>${v.swaps.swaps.map((s, n) => `<tr><td>${esc(s.label)}</td><td class="num"><b>${s.saving == null ? 'Unknown' : s.saving > 0 ? 'saves ' + euro(s.saving) : 'saves nothing'}</b></td>${last && S.swaps ? `<td class="num"><button data-swap="${n}">Make this swap</button></td>` : ''}</tr>`).join('')}</tbody></table>
-    <div class="in"><p><b>All together: ${euro(v.swaps.together.total)}</b>${v.swaps.missing ? ` + ${v.swaps.missing} items without a price` : ''}, against ${round(v.budget)}</p>${last && S.swaps && v.swaps.swaps.length > 1 ? '<div class="row"><button class="go" data-swap="all">Make all these swaps</button></div>' : ''}</div></div>`
+    <div class="in"><p><b>All together: ${euro(v.swaps.together.total)}</b>${v.swaps.missing ? ` + ${v.swaps.missing} item${v.swaps.missing > 1 ? 's' : ''} without a price` : ''}, against ${round(v.budget)}</p>${last && S.swaps && v.swaps.swaps.length > 1 ? '<div class="row"><button class="go" data-swap="all">Make all these swaps</button></div>' : ''}</div></div>`
 };
 // Foods on the list without a price that Rimi hasn't been asked about yet.
-const toCheck = () => S.list && mcp && S.known.shops.includes('Rimi') ? S.list.missing.filter(m => !(S.tried || []).includes(m)) : [];
+const toCheck = () => S.list && mcp && S.known.shops.includes('Rimi') ? S.list.missing.filter(m => !(S.tried || []).includes(m) && !saved.absent.some(a => m.toLowerCase().includes(a.toLowerCase()))) : [];
 const liveCost = n => `Starts up to ${n} paid look-ups in your Apify account, about $${(n * .05).toFixed(2)} in total and never more than $${(n * .1).toFixed(2)}.`;
 function offerLive() {
   const n = toCheck().length;

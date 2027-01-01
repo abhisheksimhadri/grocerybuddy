@@ -23,21 +23,22 @@ function packSize(name, price, unitPrice, per) {
 function parseSaved(md) {
   const date = (md.match(/collected live on \*\*(.+?)\*\*/) || [])[1] || 'unknown date';
   const products = [];
-  let shop = '', food = '', search = '', per = 'kg';
+  let shop = '', food = '', search = '', per = 'kg', checked = date;
   for (const line of md.split('\n')) {
     let m;
     if ((m = line.match(/^# (Rimi|Selver)\s*$/))) shop = m[1];
     else if (/^# /.test(line)) shop = '';
-    else if ((m = line.match(/^## (.+?) \(search: "(.+?)"\)/))) [, food, search] = m;
-    else if (/^\|.*\| Per /.test(line)) per = /Per (egg|unit)/.test(line) ? 'each' : 'kg';
+    else if ((m = line.match(/^## (.+?) \(search: "(.+?)"\)/))) { [, food, search] = m; checked = date; }
+    else if ((m = line.match(/^Checked (.+)\.$/))) checked = m[1];
+    else if (/^\|.*\| Per /.test(line)) per = /Per (egg|unit)/.test(line) ? 'each' : /Per litre/.test(line) ? 'l' : 'kg';
     else if (/^\*\*Check before trusting/.test(line)) {
       for (const p of products) if (p.shop === shop && p.food === food && /see note/.test(p.name)) p.warn = 'This price may be a short promotion or a mistake. Check it in the shop.';
     } else if (shop && (m = line.match(/^\| (.+?) \| €([\d.]+)(?: \(€[\d.]+\))? \| €([\d.]+)/))) {
       const name = m[1], price = +m[2], unitPrice = +m[3], p = /price per kg/.test(name) ? 'kg' : per;
-      products.push({ id: shop[0].toLowerCase() + (products.length + 1), shop, food, search, name, price, unitPrice, per: p, pack: packSize(name, price, unitPrice, p), source: 'saved from ' + shop + "'s website", date });
+      products.push({ id: shop[0].toLowerCase() + (products.length + 1), shop, food, search, name, price, unitPrice, per: p, pack: packSize(name, price, unitPrice, p), source: 'saved from ' + shop + "'s website", date: checked, loose: /loose, price per kg/.test(name) });
     }
   }
-  return { date, products };
+  return { date: [...new Set([date, ...products.map(p => p.date)])].join(' and '), products, absent: [...md.matchAll(/^\| \*\*(.+?)\*\* \| Not found at Rimi or Selver/gm)].map(m => m[1]) };
 }
 
 // Rows from the Rimi look-up tool. Anything that isn't in the known format is refused, not guessed.
@@ -50,7 +51,7 @@ function parseLive(items, search, date) {
     if (!i || typeof i.name !== 'string' || typeof i.price !== 'number' || i.inStock === false || !m) continue;
     const per = m[2] === 'tk' ? 'each' : m[2], unitPrice = +m[1];
     if (!(i.price > 0 && unitPrice > 0)) continue;
-    out.push({ id: 'live' + String(i.productId).replace(/\W/g, ''), shop: 'Rimi', food: search, search, name: i.name.slice(0, 120), price: i.price, unitPrice, per, pack: packSize(i.name, i.price, unitPrice, per), source: "Rimi's website, live", date, url: /^https:\/\/www\.rimi\.ee\//.test(i.url || '') ? i.url : '' });
+    out.push({ id: 'live' + String(i.productId).replace(/\W/g, ''), shop: 'Rimi', food: search, search, name: i.name.slice(0, 120), price: i.price, unitPrice, per, pack: packSize(i.name, i.price, unitPrice, per), source: "Rimi's website, live", date, loose: per === 'kg' && i.price === unitPrice && /\bkg\b/.test(i.name) && !/\d\s*(kg|g)\b/i.test(i.name), url: /^https:\/\/www\.rimi\.ee\//.test(i.url || '') ? i.url : '' });
   }
   return out;
 }
@@ -59,7 +60,8 @@ const words = s => String(s).toLowerCase().split(/[^\p{L}]+/u).filter(w => w.len
 const near = (a, b) => a === b || ((a.startsWith(b) || b.startsWith(a)) && Math.abs(a.length - b.length) <= 2);
 function findSaved(products, food, search) {
   const q = [...words(food), ...words(search)];
-  return products.filter(p => [...words(p.food), ...words(p.search)].some(w => q.some(x => near(w, x))));
+  const score = p => [...words(p.food), ...words(p.search)].filter(w => q.some(x => near(w, x))).length;
+  return products.map(p => [score(p), p]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
 }
 
 const mealCount = plan => DAYS.reduce((n, d) => n + MEALS.reduce((k, m) => k + (plan.days[d][m].people || 0), 0), 0);
@@ -137,7 +139,7 @@ function priceItems(items, matches, products, onlyShop) {
     const options = products.filter(p => m.includes(p.id) && p.per === FITS[i.unit] && (!onlyShop || p.shop === onlyShop)).sort((a, b) => a.unitPrice - b.unitPrice || a.price - b.price);
     if (!options.length) { missing.push(i.item); if (products.some(p => m.includes(p.id) && p.per !== FITS[i.unit])) otherUnit.push(i.item); continue; }
     const p = options[0], packs = Math.ceil(i.amount / p.pack - 1e-6);
-    rows.push({ item: i.item, need: showAmount(i.amount, i.unit), product: p, packs, cost: cents(packs * p.price) });
+    rows.push({ item: i.item, need: showAmount(i.amount, i.unit), product: p, packs, cost: cents(p.loose ? i.amount / 1000 * p.price : packs * p.price) });
   }
   return { rows, missing, otherUnit, total: cents(rows.reduce((s, r) => s + r.cost, 0)) };
 }
